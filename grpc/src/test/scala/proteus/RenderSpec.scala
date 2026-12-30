@@ -274,6 +274,36 @@ message BatchResponse {
 
         assertTrue(batch.render(Nil) == expected)
       },
+      test("should render imports in the order the dependencies were added") {
+        case class A(v: Int) derives ProtobufCodec
+        case class B(v: Int) derives ProtobufCodec
+        case class C(v: Int) derives ProtobufCodec
+        case class D(v: Int) derives ProtobufCodec
+        case class E(v: Int) derives ProtobufCodec
+        case class F(v: Int) derives ProtobufCodec
+        case class AllRequest(a: A, b: B, c: C, d: D, e: E, f: F) derives ProtobufCodec
+        case class AllResponse(ok: Boolean) derives ProtobufCodec
+
+        val deps = List(
+          Dependency("f").add[F],
+          Dependency("b").add[B],
+          Dependency("e").add[E],
+          Dependency("a").add[A],
+          Dependency("d").add[D],
+          Dependency("c").add[C]
+        )
+
+        def imports(rendered: String) = rendered.linesIterator.filter(_.startsWith("import")).toList
+
+        val expected   = List("f", "b", "e", "a", "d", "c").map(name => s"""import "$name.proto";""")
+        val service    = Service("AllService").rpc(Rpc.unary[AllRequest, AllResponse]("All"))
+        val dependency = Dependency("all").add[AllRequest]
+
+        assertTrue(
+          imports(deps.foldLeft(service)(_.dependsOn(_)).render(Nil)) == expected,
+          imports(deps.foldLeft(dependency)(_.dependsOn(_)).render(Nil)) == expected
+        )
+      },
       test("should work with service dependency filtering") {
         val priorityDep = Dependency("priority").add[Priority]
         val addressDep  = Dependency("address").add[Address]
